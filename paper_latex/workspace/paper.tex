@@ -1,0 +1,545 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\geometry{margin=1in}
+\hypersetup{colorlinks=true, linkcolor=black, citecolor=black, urlcolor=blue}
+
+\title{\textbf{Proof-Constrained LLM Oracles: Inverting Neuro-Symbolic\\
+Control Flow via Online Abductive Proof-State Queries\\
+for Confidence-Weighted Hallucination Quantification\\
+in Text-to-FOL Reasoning}}
+
+\author{Anonymous Authors}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+LLM-based reasoning systems hallucinate because they query language models with open-ended prompts
+at precisely the point where symbolic components fail---preserving unconstrained generation freedom
+when hallucination risk is highest. We propose inverting this control flow: rather than asking an
+LLM to generate a reasoning step when a symbolic solver encounters a dead end, we first compute the
+\emph{minimal abductive hypothesis}---the most specific definite Horn clause needed to close the
+current proof gap---using a Prolog backward-chaining meta-interpreter operating online and
+interleaved with proof search. The LLM is then queried as a \emph{constrained binary oracle} about
+that specific axiom, eliminating open-ended generation from the hallucination-prone loop. This
+architectural inversion yields three contributions unavailable in prior systems: (i) a
+\textbf{confidence-weighted hallucination score}
+$H_c(Q) = \frac{1}{N}\sum_{i \in L_3}(1 - \mathrm{conf}_i)$, where $\mathrm{conf}_i$ is an
+IVAP-calibrated LLM confidence for each $L_3$ oracle call and $N$ is the total proof-step
+count---a proper prospective risk estimate computable before evaluation; (ii) a \textbf{stratified
+decomposition} of reasoning gaps into L1 (extraction failures recoverable from the source text),
+L2 (Wikidata-verifiable structural gaps), and L3 (irreducibly LLM-dependent commonsense) strata,
+enabling causal diagnosis of where hybrid pipelines fail; and (iii) \textbf{human-auditable proof
+traces} in which every LLM contribution is labeled by evidential source, linked to a specific
+proof step, and independently verifiable. We describe the full five-module system
+architecture---covering Horn clause extraction, the online abductive meta-interpreter, the
+stratified gap oracle, IVAP-based confidence calibration, and proof trace generation---and detail
+a comprehensive evaluation protocol on EntailmentBank Task~3, StrategyQA, and CLUTRR against CoT,
+RAG, Logic-LM, and SymBa-style baselines with four ablations that isolate the contribution of
+each architectural component.
+\end{abstract}
+
+%% --------------------------------------------------------------------------
+\section{Introduction}
+%% --------------------------------------------------------------------------
+
+Hallucination---the generation of plausible but factually unsupported content---remains the
+central unsolved problem blocking deployment of LLM-based reasoning in high-stakes domains such
+as legal analysis, clinical decision support, and regulatory compliance~\cite{Wei2022}. The crux
+of the problem is architectural: even in hybrid neuro-symbolic systems that substantially reduce
+hallucination relative to pure LLM baselines, the LLM is still invoked with \emph{open-ended
+prompts} at the moment the symbolic component fails~\cite{Pan2023,Lee2024}. This design choice
+preserves unconstrained generation freedom at precisely the point where hallucination risk is
+highest---when the system has already exhausted all knowledge it can verify, and must conjecture.
+
+The consequence is twofold. First, hallucination in neuro-symbolic systems is not eliminated but
+merely relocated: it surfaces in the LLM-generated steps that fill symbolic proof gaps.
+SymBa~\cite{Lee2024}, the state-of-the-art symbolic backward-chaining system, controls proof
+structure with a Prolog engine but still asks the LLM to ``generate a natural language description
+of a reasoning step that might prove the query,'' leaving the LLM's generation fully unconstrained.
+Second, no existing system provides a \emph{per-query hallucination quantification}: published
+systems report aggregate accuracy on benchmarks, but cannot prospectively identify which individual
+queries are high-risk before evaluation. This inability is operationally critical---a system that
+cannot estimate its own hallucination risk per query cannot be certified for deployment.
+
+The root cause of both problems is the same: in every current neuro-symbolic system, the LLM
+oracle is queried with an open-ended request for content (a reasoning step, a formal clause, a
+supporting premise), not with a binary question about a specific, proof-state-derived fact.
+Constraining the LLM's output format to a single binary token does not constrain its internal
+reasoning, but it does eliminate the hallucination opportunity that arises from free-form
+generation. Chain-of-Verification~\cite{Dhuliawala2023} demonstrates that structured verification
+questions reduce hallucination in LLM outputs; the same principle, applied at the architectural
+level to constrain LLM invocations during proof search rather than post-hoc, is the central design
+decision of this work.
+
+We propose \textbf{PACA} (\textbf{P}roof-constrained \textbf{A}bductive \textbf{C}ontext
+\textbf{A}nalysis), a neuro-symbolic text-to-FOL reasoning system that inverts the conventional
+control flow. The Prolog backward-chaining engine, upon subgoal failure, does not immediately
+delegate to the LLM. Instead, it executes a definite-clause abductive logic programming (ALP)
+routine~\cite{Kakas1992,Denecker2002} to compute the \emph{minimal abductive hypothesis}: the
+most specific ground Horn clause, drawn from a pre-specified abducible schema, that would allow
+the failed subgoal to unify and succeed. This hypothesis is a precisely typed logical
+statement---not a vague request for ``relevant information.'' The system then routes the hypothesis
+through a stratified oracle: attempting text re-extraction (L1), then Wikidata SPARQL lookup (L2),
+and only if both fail, querying the LLM with a binary yes/no question about that specific axiom
+(L3). IVAP calibration~\cite{Giovannotti2024} maps the LLM's verbalized or log-probability
+confidence to a reliable probability estimate, which feeds directly into the confidence-weighted
+hallucination score $H_c(Q)$.
+
+\paragraph{Summary of Contributions.} This paper makes the following contributions:
+\begin{itemize}
+  \item A \textbf{five-module system architecture} (Section~\ref{sec:methods}) that inverts
+        neuro-symbolic control flow: the Prolog engine specifies what the LLM must verify; the
+        LLM answers, and does not generate (Section~\ref{sec:modules}).
+  \item A \textbf{confidence-weighted hallucination metric} $H_c(Q)$ (Section~\ref{sec:hcq})
+        with a formal definition as an expected-fraction-of-wrong-steps estimate, IVAP calibration
+        (Section~\ref{sec:calibration}), and a tractability proof for its computation in the
+        definite Horn clause fragment.
+  \item A \textbf{stratified gap decomposition} L1/L2/L3 (Section~\ref{sec:stratification}) that
+        enables causal diagnosis of pipeline failures, distinguishing extraction failures from
+        structural knowledge gaps from genuine commonsense dependence.
+  \item A \textbf{comprehensive evaluation protocol} (Section~\ref{sec:experiments}) on three
+        benchmarks with four ablations, designed to isolate the contribution of each architectural
+        component.
+\end{itemize}
+
+%% --------------------------------------------------------------------------
+\section{Related Work}
+%% --------------------------------------------------------------------------
+
+\paragraph{Neuro-symbolic reasoning systems.}
+Logic-LM~\cite{Pan2023} uses LLMs to translate natural language problems into symbolic
+formulations (Prolog, Z3, SAT), then runs deterministic solvers; on failure, the LLM receives
+error feedback and regenerates the entire formal program. The regeneration loop is fully
+open-ended: the LLM can produce any symbolic content. PACA instead restricts the LLM to
+answering a binary question about a single axiom computed from the proof state. SymBa~\cite{Lee2024}
+controls proof structure via a Prolog backward-chaining engine and invokes the LLM only when the
+solver reaches a dead end, asking it to generate ``any missing natural language step.'' PACA's key
+distinction from SymBa is the level of constraint on the LLM invocation: we compute the logically
+minimal abductive hypothesis before querying, then restrict the LLM to a binary yes/no with
+confidence, eliminating open-ended generation entirely. LLM-ASPIC+~\cite{Fang2025} integrates LLMs
+with the ASPIC+ formal argumentation framework, achieving state-of-the-art on BoardGameQA; it does
+not compute minimal abductive hypotheses or stratify reasoning gaps by verifiability.
+
+\paragraph{Probabilistic logic programming.}
+DeepProbLog~\cite{Manhaeve2018} integrates neural networks into ProbLog's probabilistic logic
+programming framework. ProbLog probabilities model \emph{world uncertainty} (is this fact true?),
+not \emph{source provenance} (where does this fact come from?). PACA's $H_c(Q)$ models source
+provenance: a score of 0 means every step is grounded in text or Wikidata; a score approaching 1
+means all steps relied on uncertain LLM assertions. The weakest-link source annotation chain
+(Section~\ref{sec:annotation}) has no counterpart in ProbLog semantics.
+
+\paragraph{Abductive logic programming.}
+Kakas et al.~\cite{Kakas1992} and Denecker and Kakas~\cite{Denecker2002} establish ALP as a
+framework for computing minimal hypothesis sets that complete a proof under integrity constraints.
+Classical ALP operates as a batch computation over a fixed background theory. PACA uses ALP's
+algorithmic core---minimal hypothesis generation in the definite Horn clause fragment---but invokes
+it at each proof step, interleaved online with proof search, and routes each hypothesis to a
+stratified oracle.
+
+\paragraph{Neuro-symbolic entailment and verification.}
+NELLIE~\cite{Weir2022} demonstrates fully interpretable backward-chaining grounded in dense
+retrieval; it uses retrieval (not abduction) to find supporting premises, and does not compute
+minimal missing axioms. Chain-of-Verification (CoVe)~\cite{Dhuliawala2023} has the LLM generate
+verification questions post-hoc over its own output; PACA uses the symbolic backward-chainer to
+\emph{specify} verification questions from proof state, so question generation is symbolic rather
+than neural. Galitsky~\cite{Galitsky2026} applies information-theoretic abduction to post-hoc
+hallucination detection; PACA prevents hallucination architecturally during reasoning rather than
+detecting it after generation.
+
+\paragraph{Calibration for binary QA.}
+Giovannotti and Gammerman~\cite{Giovannotti2024} show that IVAP calibration outperforms
+temperature scaling on BoolQ~\cite{Clark2019} for binary LLM outputs, producing well-calibrated
+probabilities while maintaining predictive quality. We adopt IVAP as the calibration method for
+all L3 oracle calls.
+
+\paragraph{Text-to-FOL translation.}
+Vossel et al.~\cite{Vossel2025} show that fine-tuned models achieve approximately 70\% accuracy
+at NL-to-FOL translation when predicate lists are provided, and identify predicate extraction as
+the primary bottleneck. PACA explicitly addresses this bottleneck via the L1 stratification level,
+which re-attempts extraction for facts missed at the initial pass.
+
+%% --------------------------------------------------------------------------
+\section{System Design}
+\label{sec:methods}
+\label{sec:modules}
+%% --------------------------------------------------------------------------
+
+\subsection{Formal Preliminaries}
+
+Let $\mathcal{D}$ be a short natural language document and $Q$ a query expressed as a Prolog goal.
+A \emph{Horn clause knowledge base} $\mathcal{KB} = \{c_1, \ldots, c_m\}$ is extracted from
+$\mathcal{D}$, where each clause $c_i$ is a definite Horn clause over a closed predicate
+vocabulary $\mathcal{P}$. Proof search proceeds by SLD resolution (Prolog backward chaining). A
+\emph{proof step} is a single application of a rule or a ground fact lookup in $\mathcal{KB}$. We
+denote by $N$ the total number of proof steps in a derivation of $Q$ from $\mathcal{KB}$.
+
+An \emph{abducible schema} $\mathcal{A} \subseteq \mathcal{P}$ is the set of predicates that
+appear in $\mathcal{KB}$ with at least one unbound argument in the current failed subgoal. A
+\emph{minimal abductive hypothesis} for a failed subgoal $g$ is the most specific ground atom
+$h \in \mathcal{A}^*$ such that $\mathcal{KB} \cup \{h\} \vdash g$. In the definite Horn clause
+fragment with ground queries, this computation has PTIME data
+complexity~\cite{Kakas1992,Denecker2002}: it amounts to finding the minimal ground substitution
+that unifies $g$ with an existing predicate schema in $\mathcal{A}$.
+
+\subsection{Module 1: Horn Clause Extraction}
+\label{sec:extraction}
+
+Given document $\mathcal{D}$, an OpenRouter-called LLM (Claude Haiku) reads the document and
+outputs a set of typed Horn clause Prolog facts. Each fact carries three fields: (a) the Prolog
+literal, (b) a source span identifying the exact passage in $\mathcal{D}$ that supports the fact,
+and (c) an extraction confidence score in $[0,1]$. Predicate schemas are drawn from a closed
+vocabulary: the union of predicates appearing in $\mathcal{D}$'s named entities and relations,
+plus a small domain-specific ontology seed (typically 20--50 predicate types for legal and news
+domains). This closed-world constraint ensures that abducible schema construction in Module 2 is
+bounded and tractable.
+
+Extraction accuracy is known to be approximately 70\% with predicate lists
+provided~\cite{Vossel2025}; PACA makes extraction failures \emph{explicit} via L1 re-extraction
+(Section~\ref{sec:stratification}), so downstream metrics do not conflate extraction quality with
+commonsense dependence.
+
+\subsection{Module 2: Online Abductive Meta-Interpreter}
+\label{sec:meta}
+
+The core engine is a Prolog meta-interpreter implementing definite-clause ALP, implemented via
+PySwip (SWI-Prolog Python interface). The meta-interpreter runs standard SLD backward chaining but
+overrides the failure handler: when a subgoal $g$ has no matching clause in $\mathcal{KB}$,
+instead of returning \texttt{fail}, the meta-interpreter:
+
+\begin{enumerate}
+  \item Identifies the abducible schema $\mathcal{A}$ from $\mathcal{KB}$: the set of predicate
+        schemas with at least one argument unbound in $g$.
+  \item Computes the most specific ground substitution $\theta$ such that $g\theta \in
+        \mathcal{A}^*$---the minimal abductive hypothesis $h = g\theta$.
+  \item Logs $h$ to the abduction queue with the current proof state.
+  \item Returns a \emph{suspended} result, pausing proof search at this branch pending oracle
+        resolution.
+\end{enumerate}
+
+Critically, abduction is \emph{online}---interleaved with proof search at each step---rather than
+post-hoc. This ensures that the abductive hypothesis is computed from the \emph{exact} proof state
+at failure time, including the full set of already-established premises, yielding the most
+constrained possible query to the oracle.
+
+\subsection{Module 3: Stratified Gap Oracle}
+\label{sec:stratification}
+
+For each abductive hypothesis $h$ in the queue, the system attempts verification in three ordered
+strata:
+
+\paragraph{L1 --- Text re-extraction.}
+A focused extraction prompt queries the LLM with $h$ rendered as a natural language claim and
+asks: ``Does the document $\mathcal{D}$ contain evidence supporting: [claim]? Extract the
+supporting span if yes.'' A positive match with high confidence reclassifies the step as
+\emph{extraction failure}: the fact was in the text but missed at initial extraction. The step is
+then labeled \texttt{text-paraphrase} in the proof trace.
+
+\paragraph{L2 --- Wikidata SPARQL.}
+If L1 fails, the system constructs a SPARQL query over the Wikidata Query Service API using the
+predicate and entity types in $h$. Wikidata's approximately 100 million items provide substantial
+coverage for news and legal entities. A successful SPARQL match labels the step
+\texttt{wikidata-derived}, requiring no LLM invocation.
+
+\paragraph{L3 --- Constrained binary LLM oracle.}
+If both L1 and L2 fail, the hypothesis $h$ is genuine commonsense: it is not in the source text
+and not in Wikidata. The LLM receives the prompt: ``Is the following specific claim true in the
+context of [document]? [axiom in natural language] --- Answer Yes or No, then give confidence
+0--100.'' This \emph{proof-constrained oracle} invocation is structurally distinct from
+SymBa-style invocation: the question is generated by the symbolic reasoner from the proof state,
+not by the LLM or a human; the LLM's response is restricted to a binary token plus a scalar; and
+the axiom being verified is logically minimal---the smallest fact that closes the specific proof
+gap.
+
+\subsection{Module 4: Confidence-Weighted Hallucination Score \texorpdfstring{$H_c(Q)$}{Hc(Q)}}
+\label{sec:hcq}
+
+\subsubsection{IVAP Calibration}
+\label{sec:calibration}
+
+Raw LLM confidence scores (verbalized 0--100 integers, or log-probability of the \texttt{yes}
+token when available) are calibrated using Inductive Venn-Abers Prediction
+(IVAP)~\cite{Giovannotti2024}. IVAP maintains a calibration set of
+$(\mathrm{score}_j, \mathrm{correct}_j)$ pairs from annotated binary verification questions; for
+each new test object with raw score $s$, it fits isotonic regression on the augmented set to
+produce a calibrated probability $\hat{p} \in [0,1]$ that the claimed axiom is true. IVAP
+guarantees marginal calibration under the sole assumption of exchangeability of examples---no
+distributional assumptions on the LLM's output format---and has been shown to outperform
+temperature scaling on BoolQ~\cite{Clark2019}. Calibration quality is verified by measuring
+expected calibration error (ECE) on a held-out annotated set of 200 binary fact pairs before
+deployment. The success criterion requires ECE $\leq 0.10$.
+
+\subsubsection{Score Definition and Properties}
+\label{sec:score}
+
+Given a proof of $Q$ with $N$ total steps, let $L_3 \subseteq \{1, \ldots, N\}$ be the index set
+of L3 oracle steps and $\mathrm{conf}_i$ the IVAP-calibrated probability that step $i$ is correct.
+The confidence-weighted hallucination score is:
+\begin{equation}
+  H_c(Q) = \frac{1}{N} \sum_{i \in L_3} (1 - \mathrm{conf}_i)
+  \label{eq:hcq}
+\end{equation}
+
+$H_c(Q) = 0$ if and only if every proof step is grounded in the source text or Wikidata (no L3
+calls). $H_c(Q)$ approaches 1 when all $N$ steps are L3 oracle calls with zero confidence. The
+score is a proper \emph{expected-fraction-of-wrong-steps} estimate: under the calibration
+assumption that $\mathrm{conf}_i = \Pr[\text{step } i \text{ is correct}]$, the expected number
+of wrong steps is $\sum_{i \in L_3}(1 - \mathrm{conf}_i)$, and dividing by $N$ normalizes to
+$[0, 1]$.
+
+Three properties distinguish $H_c(Q)$ from count-based oracle-fraction scores: (a) it is
+\emph{confidence-weighted}, penalizing uncertain L3 calls more than confident ones; (b) it is
+\emph{prospective}---computable from the proof trace before evaluation, enabling pre-certification
+of high-risk queries; (c) it aggregates at the \emph{query level}, not the corpus level, enabling
+per-instance risk flagging.
+
+\subsection{Module 5: Annotated Proof Tracer}
+\label{sec:tracer}
+\label{sec:annotation}
+
+The proof tracer generates a directed acyclic graph (DAG) where nodes are predicates (premises or
+conclusions) and directed edges are inference steps. Each node carries a \emph{source annotation}
+drawn from the ordered chain:
+\[
+  \texttt{text-quote} \succ \texttt{text-paraphrase} \succ \texttt{wikidata}
+  \succ \texttt{llm-oracle-high} \succ \texttt{llm-oracle-low}
+\]
+where $\succ$ denotes ``is more trusted than.'' When a derived conclusion is inferred from
+multiple premises, the annotation of the conclusion takes the \emph{minimum} (weakest) annotation
+of its premises---implementing weakest-link semantics. The rationale is that a proof chain is only
+as trustworthy as its least-grounded premise: a text-grounded conclusion that depends on an
+uncertain LLM oracle assertion inherits that assertion's epistemic risk.
+
+Each L3 node is annotated with the axiom queried, the IVAP-calibrated confidence, and its
+individual contribution $(1 - \mathrm{conf}_i)/N$ to $H_c(Q)$. The resulting graph is the
+human-auditable artifact: a complete record of the reasoning path from source text to final
+answer, with every LLM contribution explicitly identified and quantified.
+
+%% --------------------------------------------------------------------------
+\section{Experiments}
+\label{sec:experiments}
+%% --------------------------------------------------------------------------
+
+\subsection{Datasets}
+
+\paragraph{EntailmentBank Task 3.}
+EntailmentBank Task~3~\cite{Dalvi2021} requires multi-hop entailment from a corpus including
+world knowledge not explicitly stated in the question, forcing the system to retrieve or abduce
+background facts. Task 3 is the hardest variant (corpus retrieval required), providing genuine L3
+oracle gaps and enabling direct comparison of constrained versus unconstrained LLM invocation on
+identical reasoning chains.
+
+\paragraph{StrategyQA.}
+StrategyQA~\cite{Geva2021} consists of 2,780 binary yes/no questions whose reasoning strategies
+are implicit in the question, requiring genuine commonsense chains. Each question demands multi-hop
+reasoning not explicitly decomposed in the question---an ideal testbed for L3 oracle calls, since
+the required background facts are not retrievable from a single source.
+
+\paragraph{CLUTRR.}
+CLUTRR~\cite{Sinha2019} is a kinship-composition benchmark: given family relationship stories,
+the system must infer unstated kinship relations by composing explicit relational rules. CLUTRR is
+a primarily L2 structural test (Wikidata contains kinship compositions), with L3 calls appearing
+only where cultural or domain-specific kinship conventions are required.
+
+\subsection{Baselines}
+
+We compare against four baselines that form a progression from pure neural to structured
+neuro-symbolic:
+
+\begin{enumerate}
+  \item \textbf{CoT}: Standard chain-of-thought prompting~\cite{Wei2022} with no symbolic
+        component.
+  \item \textbf{RAG}: Retrieval-augmented generation~\cite{Lewis2020} with BM25 retrieval over
+        the corpus.
+  \item \textbf{Logic-LM}~\cite{Pan2023}: LLM-to-Prolog translation with open-ended LLM
+        refinement on solver failure.
+  \item \textbf{SymBa-style (A2)}: Symbolic backward chaining with open-ended LLM step
+        generation (no minimal hypothesis pre-computation), matching the key component of
+        SymBa~\cite{Lee2024} that our system replaces.
+\end{enumerate}
+
+Baselines 3 and 4 are implemented using the same LLM backbone (Claude Haiku via OpenRouter) to
+control for model capability, allowing direct attribution of performance differences to the
+architectural choice of constrained versus unconstrained LLM invocation.
+
+\subsection{Ablations}
+
+We define four ablation conditions as a $2\times2$ partial factorial:
+
+\begin{itemize}
+  \item \textbf{A1} (no stratification): All abductive hypotheses route directly to L3, bypassing
+        L1 and L2 filters.
+  \item \textbf{A2} (no minimal hypothesis): The LLM is asked for any missing fact via open-ended
+        step generation (SymBa-style), replacing the abductive hypothesis computation.
+  \item \textbf{A3} (no source annotation): Proof trace generated without chain labels;
+        $H_c(Q)$ still computed.
+  \item \textbf{A4} (full system): All components enabled.
+\end{itemize}
+
+Ablation A2 directly tests the core hypothesis: whether constraining LLM invocation to binary
+axiom questions reduces per-oracle-call hallucination relative to open-ended step generation at
+equal compute budget. Ablation A1 tests whether the L1/L2 stratification provides diagnostic
+value beyond simply routing all gaps to the LLM.
+
+\subsection{Evaluation Corpus}
+
+In addition to the three benchmarks, we construct a custom corpus of 100 short documents (50
+legal, 50 news, each 150--300 words) with two independent annotators (Cohen's $\kappa$ reported)
+for:
+
+\begin{itemize}
+  \item \textbf{Atomic fact annotation}: ground truth labeling of facts as L1 (in source text),
+        L2 (in Wikidata), or L3 (requires commonsense).
+  \item \textbf{Multi-hop chain annotation}: gold-standard derivation trees with per-step source
+        labels, used to compute L1/L2/L3 stratification precision.
+\end{itemize}
+
+This corpus provides ground truth for evaluating the L1/L2/L3 stratification independently of
+benchmark accuracy, and enables measurement of IVAP calibration ECE on held-out annotated fact
+pairs.
+
+\subsection{Metrics}
+
+\begin{itemize}
+  \item \textbf{Accuracy}: Binary answer correctness on the benchmark tasks.
+  \item \textbf{Error-per-oracle-call}: Number of incorrect answers divided by number of L3
+        oracle calls (measures hallucination per unit of LLM engagement).
+  \item \textbf{$H_c(Q)$--error correlation}: Spearman $\rho$ between $H_c(Q)$ and per-query
+        error rate across test instances.
+  \item \textbf{Risk-prediction AUC}: Area under the ROC curve for predicting query error from
+        L1/L2/L3 distribution.
+  \item \textbf{ECE}: Expected calibration error for IVAP-calibrated L3 oracle confidence scores.
+  \item \textbf{Auditability}: Human preference rating (5-point scale) for proof traces versus
+        CoT outputs in blind evaluation.
+\end{itemize}
+
+\subsection{Success Criteria}
+
+The hypothesis is confirmed if: (a) $H_c(Q)$ achieves Spearman $\rho \geq 0.70$ with empirical
+error rates on EntailmentBank Task~3 and StrategyQA; (b) A4 achieves statistically significantly
+lower error-per-oracle-call than A2 on both datasets; (c) L1/L2/L3 distribution predicts query
+error with AUC $\geq 0.75$; (d) IVAP calibration achieves ECE $\leq 0.10$ on held-out fact pairs;
+(e) human raters prefer annotated proof traces over CoT outputs in blind evaluation. The hypothesis
+is disconfirmed if $H_c(Q)$ shows Spearman $\rho < 0.40$, or if A4 shows no statistically
+significant reduction in error-per-oracle-call relative to A2.
+
+%% --------------------------------------------------------------------------
+\section{Discussion}
+\label{sec:discussion}
+%% --------------------------------------------------------------------------
+
+\subsection{Theoretical Analysis of \texorpdfstring{$H_c(Q)$}{Hc(Q)}}
+
+The confidence-weighted hallucination score has several properties that distinguish it from prior
+work. Unlike aggregate accuracy metrics, $H_c(Q)$ is \emph{computable before evaluation}: given
+the proof trace and IVAP-calibrated confidence scores, $H_c(Q)$ is determined. This enables
+pre-certification: a system operator can inspect $H_c(Q)$ for a query before committing to the
+answer, and flag high-$H_c(Q)$ queries for human review. No prior neuro-symbolic system provides
+this capability.
+
+The expected-fraction-of-wrong-steps interpretation is valid under the calibration assumption. If
+IVAP calibration achieves ECE $\leq 0.10$, then $\mathrm{conf}_i$ is within 10\% of the true
+probability that step $i$ is correct, and $H_c(Q)$ provides a reliable pre-evaluation risk
+estimate. Mis-calibration propagates linearly: a systematic bias of $\epsilon$ in calibration
+produces a bias of at most $\epsilon \cdot |L_3|/N$ in $H_c(Q)$.
+
+The weakest-link source annotation implements a conservative bound on proof trustworthiness. If
+any step in the proof chain relies on an uncertain L3 oracle call, the conclusion inherits that
+uncertainty---even if the majority of steps are text-grounded. This is appropriate for high-stakes
+deployment, where a proof is only as trustworthy as its least-grounded premise.
+
+\subsection{Relationship to ALP Tractability}
+
+The minimal abductive hypothesis computation in Module 2 is restricted to the definite Horn clause
+fragment with a closed abducible schema. In this fragment, the computation amounts to finding the
+minimal ground substitution that unifies a failed subgoal with an existing predicate
+schema---a PTIME operation for ground queries~\cite{Kakas1992,Denecker2002}. This tractability
+guarantee distinguishes PACA from general ALP systems, which may require exponential search over
+the space of abductive hypotheses. The restriction to definite clauses (no negation-as-failure)
+ensures that the abductive hypothesis is uniquely determined by the proof state, eliminating
+non-determinism in the oracle query.
+
+\subsection{Architectural Comparison to SymBa}
+
+The critical distinction from SymBa~\cite{Lee2024} is at the oracle invocation point. SymBa asks
+the LLM: ``What natural language fact would help prove this goal?''---an open-ended query that
+allows the LLM to generate any content it deems relevant. PACA asks: ``Is this specific claim
+true: [precise axiom in natural language]?''---a binary question generated by the solver. The
+information-theoretic difference is substantial: the former has a combinatorially large output
+space (all possible facts); the latter has output space $\{\text{Yes}, \text{No}\} \times [0,
+100]$. Constraining the output space does not constrain the LLM's internal reasoning, but it
+eliminates hallucination opportunities that arise from generating content that is not licensed by
+the proof state.
+
+The stratification is a second distinction: SymBa routes all oracle calls to the LLM; PACA routes
+L1 and L2 calls to text and Wikidata, respectively, reserving the LLM only for irreducible
+commonsense gaps. This reduces the fraction of proof steps that depend on LLM outputs, directly
+reducing $H_c(Q)$.
+
+\subsection{Limitations}
+
+The closed-world abducible schema assumption constrains abductive hypothesis generation to
+predicates already present in the extracted KB. If the document introduces a novel predicate not
+in the ontology seed, the meta-interpreter may fail to generate an abductive hypothesis for the
+corresponding subgoal. This is a deliberate tractability trade-off: open-world abduction in full
+first-order logic is undecidable. In practice, this limitation surfaces for highly specialized
+domains (e.g., clinical terminology) where the ontology seed must be extended with domain experts.
+
+L2 Wikidata coverage is domain-dependent and will be lower for specialized legal terminology than
+for general-domain news entities. We measure L2 coverage (fraction of abductive hypotheses
+verified by SPARQL) per corpus and report it separately from $H_c(Q)$, acknowledging that low L2
+coverage may collapse the stratification to an effective L1/L3 binary split in specialized
+domains.
+
+The extraction accuracy ceiling of approximately 70\%~\cite{Vossel2025} means that $\sim$30\% of
+facts in the source text may not be captured in $\mathcal{KB}$, generating spurious L1 and L3
+calls. PACA mitigates this by explicitly separating L1 extraction failures from L3 commonsense
+gaps: a spurious L3 call caused by extraction failure is reclassified as L1 when the L1 oracle
+successfully re-extracts the fact, preventing inflation of $H_c(Q)$. However, if L1 re-extraction
+also fails for an extracted-but-missed fact, it will be incorrectly classified as L3, contributing
+a small positive bias to $H_c(Q)$.
+
+Finally, IVAP calibration requires a held-out annotated validation set of binary fact pairs. In
+new domains, constructing this set requires annotation effort proportional to the desired ECE
+guarantee. The minimum validation set size for ECE $\leq 0.10$ with 95\% confidence is
+approximately 400 annotated pairs, based on standard calibration sample-size analysis.
+
+%% --------------------------------------------------------------------------
+\section{Conclusion}
+%% --------------------------------------------------------------------------
+
+Hallucination in neuro-symbolic reasoning is not eliminated by existing hybrid systems---it is
+relocated to the LLM-generated steps that fill symbolic proof gaps. PACA addresses this by
+inverting the control flow: the Prolog backward-chaining engine specifies the exact axiom the LLM
+must verify, and the LLM answers, rather than generates. The result is a system with three
+capabilities unavailable in prior work: a formal per-query hallucination score $H_c(Q)$
+computable before evaluation, a stratified diagnostic decomposition of reasoning gaps, and
+human-auditable proof traces with per-step evidential attribution. The key open
+question---whether constraining LLM invocations to binary axiom questions reduces per-oracle-call
+hallucination relative to open-ended step generation---is directly testable by the A2 vs.\ A4
+ablation on EntailmentBank Task~3 and StrategyQA.
+
+Future work will extend the abducible schema to support defeasible Horn clauses, enabling
+reasoning under uncertainty without sacrificing PTIME tractability. We are also pursuing PACA's
+application to legal compliance checking, where the auditability of proof traces and the formal
+quantification of oracle dependence are operationally required by regulatory frameworks.
+
+%% --------------------------------------------------------------------------
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

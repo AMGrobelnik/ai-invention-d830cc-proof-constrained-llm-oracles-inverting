@@ -1,0 +1,10 @@
+{
+  "title": "Proof-Constrained LLM Oracle for FOL Reasoning",
+  "summary": "Generated a complete 11-page LaTeX paper on PACA (Proof-constrained Abductive Context Analysis), a neuro-symbolic system inverting LLM/Prolog control flow by computing minimal abductive hypotheses before querying the LLM as a constrained binary oracle. Six major sections written: Introduction with PACA description and four contributions; Related Work covering neuro-symbolic systems, probabilistic LP, ALP, calibration, and text-to-FOL translation; System Design with five module subsections (Horn Clause Extraction, Online Abductive Meta-Interpreter, Stratified Gap Oracle L1/L2/L3, Confidence-Weighted Hallucination Score Hc(Q) with IVAP calibration, Annotated Proof Tracer); Experiments covering three datasets (EntailmentBank Task 3, StrategyQA, CLUTRR), four baselines, four ablations, custom evaluation corpus, six metrics, and success criteria; Discussion covering theoretical analysis, ALP tractability, SymBa comparison, and limitations; Conclusion with future work. No figures were available so zero includegraphics commands appear in paper.tex. Bibliography has 17 BibTeX entries: 15 fetched via Semantic Scholar, 2 written manually (Kakas 1992, Denecker 2002). Compiled with pdflatex/bibtex four-step process; final PDF is 11 pages with no errors, undefined references, or layout issues confirmed by visual review of all pages.",
+  "out_expected_files": {
+    "paper_tex_path": "paper.tex",
+    "paper_pdf_path": "paper.pdf",
+    "references_bib_path": "references.bib",
+    "figure_paths": []
+  }
+}

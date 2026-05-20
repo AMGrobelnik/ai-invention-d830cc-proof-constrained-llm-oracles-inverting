@@ -1,0 +1,148 @@
+\begin{thebibliography}{17}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Wei et~al.(2022)Wei, Wang, Schuurmans, Bosma, Chi, Xia, Le, and
+  Zhou]{Wei2022}
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Ed~H. Chi, F.~Xia, Quoc
+  Le, and Denny Zhou.
+\newblock Chain of thought prompting elicits reasoning in large language
+  models.
+\newblock In \emph{Neural Information Processing Systems}, volume
+  abs/2201.11903, 2022.
+\newblock \doi{10.52202/068431-1800}.
+
+\bibitem[Pan et~al.(2023)Pan, Albalak, Wang, and Wang]{Pan2023}
+Liangming Pan, Alon Albalak, Xinyi Wang, and William~Yang Wang.
+\newblock Logic-lm: Empowering large language models with symbolic solvers for
+  faithful logical reasoning.
+\newblock In \emph{Conference on Empirical Methods in Natural Language
+  Processing}, volume abs/2305.12295, 2023.
+\newblock \doi{10.48550/arXiv.2305.12295}.
+
+\bibitem[Lee and Hwang(2024)]{Lee2024}
+Jinu Lee and Wonseok Hwang.
+\newblock Symba: Symbolic backward chaining for structured natural language
+  reasoning.
+\newblock In \emph{North American Chapter of the Association for Computational
+  Linguistics}, pages 2468--2484, 2024.
+\newblock \doi{10.18653/v1/2025.naacl-long.124}.
+
+\bibitem[Dhuliawala et~al.(2024)Dhuliawala, Komeili, Xu, Raileanu, Li,
+  Celikyilmaz, and Weston]{Dhuliawala2023}
+S.~Dhuliawala, M.~Komeili, Jing Xu, R.~Raileanu, Xian Li, Asli Celikyilmaz, and
+  Jason Weston.
+\newblock Chain-of-verification reduces hallucination in large language models.
+\newblock In \emph{Annual Meeting of the Association for Computational
+  Linguistics}, pages 3563--3578, 2024.
+\newblock \doi{10.48550/arXiv.2309.11495}.
+
+\bibitem[Kakas et~al.(1992)Kakas, Kowalski, and Toni]{Kakas1992}
+Antonis~C. Kakas, Robert~A. Kowalski, and Francesca Toni.
+\newblock Abductive logic programming.
+\newblock \emph{Journal of Logic and Computation}, 2\penalty0 (6):\penalty0
+  719--770, 1992.
+\newblock \doi{10.1093/logcom/2.6.719}.
+
+\bibitem[Denecker and Kakas(2002)]{Denecker2002}
+Marc Denecker and Antonis Kakas.
+\newblock Abduction in logic programming.
+\newblock In \emph{Computational Logic: Logic Programming and Beyond}, volume
+  2407 of \emph{Lecture Notes in Computer Science}, pages 402--436. Springer,
+  2002.
+\newblock \doi{10.1007/3-540-45632-5_16}.
+
+\bibitem[Giovannotti and Gammerman(2024)]{Giovannotti2024}
+Patrizio Giovannotti and A.~Gammerman.
+\newblock Calibrated large language models for binary question answering.
+\newblock In \emph{International Symposium on Conformal and Probabilistic
+  Prediction with Applications}, pages 218--235, 2024.
+\newblock \doi{10.48550/arXiv.2407.01122}.
+
+\bibitem[Fang et~al.(2025)Fang, Li, Chen, and Liao]{Fang2025}
+Xiaotong Fang, Zhaoqun Li, Chen Chen, and B.~Liao.
+\newblock Llm-aspic+: A neuro-symbolic framework for defeasible reasoning.
+\newblock In \emph{European Conference on Artificial Intelligence}, pages
+  1567--1574, 2025.
+\newblock \doi{10.3233/FAIA250981}.
+
+\bibitem[Manhaeve et~al.(2018)Manhaeve, Dumancic, Kimmig, Demeester, and
+  Raedt]{Manhaeve2018}
+Robin Manhaeve, Sebastijan Dumancic, A.~Kimmig, T.~Demeester, and L.~D. Raedt.
+\newblock Deepproblog: Neural probabilistic logic programming.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume
+  abs/1907.08194, 2018.
+
+\bibitem[Weir and Durme(2024)]{Weir2022}
+Nathaniel Weir and Benjamin~Van Durme.
+\newblock Nellie: A neuro-symbolic inference engine for grounded,
+  compositional, and explainable reasoning.
+\newblock In \emph{International Joint Conference on Artificial Intelligence},
+  pages 3602--3612, 2024.
+\newblock \doi{10.24963/ijcai.2024/399}.
+
+\bibitem[Galitsky(2026)]{Galitsky2026}
+Boris Galitsky.
+\newblock An information-theoretic model of abduction for detecting
+  hallucinations in explanations.
+\newblock \emph{Entropy}, 28\penalty0 (2):\penalty0 173, 2026.
+\newblock \doi{10.3390/e28020173}.
+
+\bibitem[Clark et~al.(2019)Clark, Lee, Chang, Kwiatkowski, Collins, and
+  Toutanova]{Clark2019}
+Christopher Clark, Kenton Lee, Ming-Wei Chang, T.~Kwiatkowski, Michael Collins,
+  and Kristina Toutanova.
+\newblock Boolq: Exploring the surprising difficulty of natural yes/no
+  questions.
+\newblock In \emph{North American Chapter of the Association for Computational
+  Linguistics}, volume abs/1905.10044, 2019.
+\newblock \doi{10.18653/v1/N19-1300}.
+
+\bibitem[Vossel et~al.(2025)Vossel, Mossakowski, and Gehrke]{Vossel2025}
+Felix Vossel, Till Mossakowski, and Bj{\"o}rn Gehrke.
+\newblock Advancing natural language formalization to first order logic with
+  fine-tuned llms.
+\newblock \emph{ArXiv}, abs/2509.22338, 2025.
+\newblock \doi{10.48550/arXiv.2509.22338}.
+
+\bibitem[Dalvi et~al.(2021)Dalvi, Jansen, Tafjord, Xie, Smith, Pipatanangkura,
+  and Clark]{Dalvi2021}
+Bhavana Dalvi, Peter~Alexander Jansen, Oyvind Tafjord, Zhengnan Xie, Hannah
+  Smith, Leighanna Pipatanangkura, and Peter Clark.
+\newblock Explaining answers with entailment trees.
+\newblock In \emph{Conference on Empirical Methods in Natural Language
+  Processing}, pages 7358--7370, 2021.
+\newblock \doi{10.18653/v1/2021.emnlp-main.585}.
+
+\bibitem[Geva et~al.(2021)Geva, Khashabi, Segal, Khot, Roth, and
+  Berant]{Geva2021}
+Mor Geva, Daniel Khashabi, Elad Segal, Tushar Khot, Dan Roth, and Jonathan
+  Berant.
+\newblock Did aristotle use a laptop? a question answering benchmark with
+  implicit reasoning strategies.
+\newblock \emph{Transactions of the Association for Computational Linguistics},
+  9:\penalty0 346--361, 2021.
+\newblock \doi{10.1162/tacl_a_00370}.
+
+\bibitem[Sinha et~al.(2019)Sinha, Sodhani, Dong, Pineau, and
+  Hamilton]{Sinha2019}
+Koustuv Sinha, Shagun Sodhani, Jin Dong, Joelle Pineau, and William~L.
+  Hamilton.
+\newblock Clutrr: A diagnostic benchmark for inductive reasoning from text.
+\newblock In \emph{Conference on Empirical Methods in Natural Language
+  Processing}, pages 4505--4514, 2019.
+\newblock \doi{10.18653/v1/D19-1458}.
+
+\bibitem[Lewis et~al.(2020)Lewis, Perez, Piktus, Petroni, Karpukhin, Goyal,
+  K{\"u}ttler, Lewis, tau Yih, Rockt{\"a}schel, Riedel, and Kiela]{Lewis2020}
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, F.~Petroni, Vladimir Karpukhin,
+  Naman Goyal, Heinrich K{\"u}ttler, M.~Lewis, Wen tau Yih, Tim
+  Rockt{\"a}schel, Sebastian Riedel, and Douwe Kiela.
+\newblock Retrieval-augmented generation for knowledge-intensive nlp tasks.
+\newblock In \emph{Neural Information Processing Systems}, volume
+  abs/2005.11401, 2020.
+
+\end{thebibliography}
